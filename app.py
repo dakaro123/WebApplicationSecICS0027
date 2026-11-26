@@ -10,6 +10,7 @@ from flask import (
     request,
     url_for
 )
+from werkzeug.exceptions import HTTPException
 
 from auth import (
     SESSION_LIFETIME,
@@ -40,6 +41,7 @@ from database import (
 
 app = Flask(__name__)
 USE_HTTPS = False
+app.config["DETAILED_ERROR_LOGS"] = False
 
 USERNAME_MIN_LENGTH = 3
 USERNAME_MAX_LENGTH = 50
@@ -178,6 +180,33 @@ def internal_server_error(error):
     ), 500
 
 
+@app.errorhandler(Exception)
+def unexpected_error(error):
+    if isinstance(error, HTTPException):
+        return error
+
+    if app.config["DETAILED_ERROR_LOGS"]:
+        logger.exception(
+            "event=unexpected_error method=%s path=%s",
+            request.method,
+            request.path
+        )
+
+    else:
+        logger.error(
+            "event=unexpected_error "
+            "type=%s method=%s path=%s",
+            type(error).__name__,
+            request.method,
+            request.path
+        )
+
+    return render_template(
+        "error.html",
+        message="Internal server error."
+    ), 500
+
+
 @app.route("/")
 def index():
     return render_template("index.html")
@@ -244,8 +273,13 @@ def register():
 
         elif not create_user(username, password):
             error = "Username already exists."
+            logger.warning(
+                "event=registration_failed "
+                "reason=username_exists"
+            )
 
         else:
+            logger.info("event=registration_success")
             return redirect(url_for("login"))
 
     return render_template(
@@ -276,6 +310,7 @@ def login():
             or len(password) > MASTER_PASSWORD_MAX_LENGTH
         ):
             error = "Invalid username or password."
+            logger.warning("event=login_failed")
 
         else:
             user = authenticate_user(
@@ -285,6 +320,7 @@ def login():
 
             if user is None:
                 error = "Invalid username or password."
+                logger.warning("event=login_failed")
 
             else:
                 old_token = request.cookies.get(
@@ -303,6 +339,11 @@ def login():
                 store_session_key(
                     token,
                     vault_key
+                )
+
+                logger.info(
+                    "event=login_success user_id=%s",
+                    user["id"]
                 )
 
                 response = redirect(
@@ -331,6 +372,12 @@ def logout():
     token = request.cookies.get("session_id")
 
     delete_session(token)
+
+    if g.user is not None:
+        logger.info(
+            "event=logout user_id=%s",
+            g.user["id"]
+        )
 
     response = redirect(
         url_for("login")
@@ -432,6 +479,11 @@ def add_entry():
                 nonce
             )
 
+            logger.info(
+                "event=vault_entry_added user_id=%s",
+                g.user["id"]
+            )
+
             return redirect(
                 url_for("vault")
             )
@@ -525,6 +577,13 @@ def edit_entry(entry_id):
                 nonce
             )
 
+            logger.info(
+                "event=vault_entry_updated "
+                "user_id=%s entry_id=%s",
+                g.user["id"],
+                entry_id
+            )
+
             return redirect(
                 url_for("vault")
             )
@@ -554,6 +613,13 @@ def remove_entry(entry_id):
     delete_vault_entry(
         entry_id,
         g.user["id"]
+    )
+
+    logger.info(
+        "event=vault_entry_delete_requested "
+        "user_id=%s entry_id=%s",
+        g.user["id"],
+        entry_id
     )
 
     return redirect(

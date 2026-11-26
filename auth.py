@@ -7,6 +7,7 @@ from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
 from flask import g, redirect, url_for
 
+from crypto import wipe_buffer
 from database import get_connection
 
 
@@ -99,6 +100,13 @@ def get_session_key(token):
     return _session_keys.get(token)
 
 
+def remove_session_key(token):
+    key = _session_keys.pop(token, None)
+
+    if key is not None:
+        wipe_buffer(key)
+
+
 def cleanup_expired_sessions():
     current_time = int(time.time())
     connection = get_connection()
@@ -121,7 +129,7 @@ def cleanup_expired_sessions():
     connection.close()
 
     for session in expired_sessions:
-        _session_keys.pop(session["token"], None)
+        remove_session_key(session["token"])
 
     return len(expired_sessions)
 
@@ -164,7 +172,7 @@ def delete_session(token):
     connection.commit()
     connection.close()
 
-    _session_keys.pop(token, None)
+    remove_session_key(token)
 
 
 def login_required(view):

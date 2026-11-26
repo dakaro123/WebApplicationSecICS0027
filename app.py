@@ -41,6 +41,15 @@ from database import (
 app = Flask(__name__)
 USE_HTTPS = False
 
+USERNAME_MIN_LENGTH = 3
+USERNAME_MAX_LENGTH = 50
+MASTER_PASSWORD_MIN_LENGTH = 12
+MASTER_PASSWORD_MAX_LENGTH = 128
+SERVICE_MAX_LENGTH = 100
+ENTRY_USERNAME_MAX_LENGTH = 100
+ENTRY_PASSWORD_MAX_LENGTH = 256
+NOTES_MAX_LENGTH = 1000
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(message)s"
@@ -174,6 +183,34 @@ def index():
     return render_template("index.html")
 
 
+def validate_vault_entry(
+    service,
+    username,
+    password,
+    notes,
+    password_required
+):
+    if not service:
+        return "Service name is required."
+
+    if len(service) > SERVICE_MAX_LENGTH:
+        return "Service name is too long."
+
+    if len(username) > ENTRY_USERNAME_MAX_LENGTH:
+        return "Username is too long."
+
+    if password_required and not password:
+        return "Password is required."
+
+    if len(password) > ENTRY_PASSWORD_MAX_LENGTH:
+        return "Password is too long."
+
+    if len(notes) > NOTES_MAX_LENGTH:
+        return "Notes are too long."
+
+    return None
+
+
 @app.route("/register", methods=["GET", "POST"])
 def register():
     error = None
@@ -189,15 +226,21 @@ def register():
             ""
         )
 
-        if len(username) < 3:
+        if len(username) < USERNAME_MIN_LENGTH:
             error = (
                 "Username must be at least 3 characters."
             )
 
-        elif len(password) < 12:
+        elif len(username) > USERNAME_MAX_LENGTH:
+            error = "Username is too long."
+
+        elif len(password) < MASTER_PASSWORD_MIN_LENGTH:
             error = (
                 "Master password must be at least 12 characters."
             )
+
+        elif len(password) > MASTER_PASSWORD_MAX_LENGTH:
+            error = "Master password is too long."
 
         elif not create_user(username, password):
             error = "Username already exists."
@@ -226,47 +269,56 @@ def login():
             ""
         )
 
-        user = authenticate_user(
-            username,
-            password
-        )
-
-        if user is None:
+        if (
+            not username
+            or len(username) > USERNAME_MAX_LENGTH
+            or not password
+            or len(password) > MASTER_PASSWORD_MAX_LENGTH
+        ):
             error = "Invalid username or password."
 
         else:
-            old_token = request.cookies.get(
-                "session_id"
+            user = authenticate_user(
+                username,
+                password
             )
 
-            delete_session(old_token)
+            if user is None:
+                error = "Invalid username or password."
 
-            vault_key = derive_vault_key(
-                password,
-                user["vault_salt"]
-            )
+            else:
+                old_token = request.cookies.get(
+                    "session_id"
+                )
 
-            token = create_session(user["id"])
+                delete_session(old_token)
 
-            store_session_key(
-                token,
-                vault_key
-            )
+                vault_key = derive_vault_key(
+                    password,
+                    user["vault_salt"]
+                )
 
-            response = redirect(
-                url_for("vault")
-            )
+                token = create_session(user["id"])
 
-            response.set_cookie(
-                "session_id",
-                token,
-                max_age=SESSION_LIFETIME,
-                httponly=True,
-                samesite="Strict",
-                secure=USE_HTTPS,
-            )
+                store_session_key(
+                    token,
+                    vault_key
+                )
 
-            return response
+                response = redirect(
+                    url_for("vault")
+                )
+
+                response.set_cookie(
+                    "session_id",
+                    token,
+                    max_age=SESSION_LIFETIME,
+                    httponly=True,
+                    samesite="Strict",
+                    secure=USE_HTTPS,
+                )
+
+                return response
 
     return render_template(
         "login.html",
@@ -353,13 +405,15 @@ def add_entry():
             ""
         ).strip()
 
-        if not service:
-            error = "Service name is required."
+        error = validate_vault_entry(
+            service,
+            username,
+            password,
+            notes,
+            password_required=True
+        )
 
-        elif not password:
-            error = "Password is required."
-
-        else:
+        if error is None:
             key = get_session_key(
                 g.session_token
             )
@@ -444,10 +498,15 @@ def edit_entry(entry_id):
             ""
         ).strip()
 
-        if not service:
-            error = "Service name is required."
+        error = validate_vault_entry(
+            service,
+            username,
+            password,
+            notes,
+            password_required=False
+        )
 
-        else:
+        if error is None:
             if not password:
                 password = decrypted["password"]
 

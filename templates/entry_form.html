@@ -24,6 +24,7 @@
         id="service"
         name="service"
         value="{{ entry.get('service', '') }}"
+        maxlength="100"
         required
     >
 
@@ -35,6 +36,7 @@
         id="username"
         name="username"
         value="{{ entry.get('username', '') }}"
+        maxlength="100"
     >
 
     <br><br>
@@ -51,6 +53,7 @@
         type="password"
         id="password"
         name="password"
+        maxlength="256"
         {% if not is_edit %}required{% endif %}
     >
 
@@ -63,6 +66,7 @@
     <textarea
         id="notes"
         name="notes"
+        maxlength="1000"
     >{{ entry.get('notes', '') }}</textarea>
 
     <br><br>

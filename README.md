@@ -85,3 +85,13 @@ The application is available at:
 The SQLite database is created automatically when the application starts.
 
 For the current Secure Programming development version, HTTPS is disabled locally. The Web Application Security version supports local HTTPS using a self-signed development certificate.
+
+## Tests
+
+Run the Checkpoint 3 test suite:
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+The tests create temporary SQLite databases and do not change the normal `password_manager.db` file.

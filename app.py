@@ -1,4 +1,5 @@
 import logging
+import re
 import secrets
 
 from cryptography.exceptions import InvalidTag
@@ -17,6 +18,7 @@ from werkzeug.exceptions import HTTPException
 from auth import (
     SESSION_LIFETIME,
     authenticate_user,
+    check_login_limit,
     cleanup_expired_sessions,
     create_session,
     create_user,
@@ -30,6 +32,7 @@ from crypto import (
     decrypt_entry,
     derive_vault_key,
     encrypt_entry,
+    wipe_buffer,
 )
 from database import (
     add_vault_entry,
@@ -42,7 +45,7 @@ from database import (
 
 
 app = Flask(__name__)
-USE_HTTPS = False
+app.config["PREFERRED_URL_SCHEME"] = "https"
 app.config["DETAILED_ERROR_LOGS"] = False
 
 USERNAME_MIN_LENGTH = 3
@@ -53,12 +56,19 @@ SERVICE_MAX_LENGTH = 100
 ENTRY_USERNAME_MAX_LENGTH = 100
 ENTRY_PASSWORD_MAX_LENGTH = 256
 NOTES_MAX_LENGTH = 1000
+CSRF_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{43}")
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(message)s"
 )
 logger = logging.getLogger("password_manager")
+
+
+@app.before_request
+def require_https():
+    if not request.is_secure:
+        abort(400)
 
 
 @app.before_request
@@ -70,29 +80,34 @@ def load_logged_in_user():
     g.session_token = token
     g.user = get_user_by_session(token)
 
-    if (
-        g.user is not None
-        and get_session_key(token) is None
-    ):
-        delete_session(token)
-        g.user = None
+    g.vault_key = None
+    if g.user is not None:
+        g.vault_key = get_session_key(token)
+        if g.vault_key is None:
+            delete_session(token)
+            g.user = None
+
+
+@app.teardown_request
+def wipe_request_key(_error):
+    key = g.pop("vault_key", None)
+    if key is not None:
+        wipe_buffer(key)
 
 
 @app.before_request
 def protect_from_csrf():
-    csrf_token = request.cookies.get("csrf_token")
-
-    if csrf_token is None:
-        csrf_token = secrets.token_urlsafe(32)
-
-    g.csrf_token = csrf_token
+    csrf_token = request.cookies.get("csrf_token", "")
+    valid_cookie = CSRF_TOKEN_PATTERN.fullmatch(csrf_token) is not None
+    g.csrf_token = csrf_token if valid_cookie else secrets.token_urlsafe(32)
 
     if request.method == "POST":
         form_token = request.form.get("csrf_token", "")
 
-        if not secrets.compare_digest(
-            csrf_token,
-            form_token
+        if (
+            not valid_cookie
+            or CSRF_TOKEN_PATTERN.fullmatch(form_token) is None
+            or not secrets.compare_digest(csrf_token, form_token)
         ):
             abort(400)
 
@@ -100,7 +115,7 @@ def protect_from_csrf():
 @app.after_request
 def log_request(response):
     logger.info(
-        "event=request method=%s path=%s status=%s",
+        "event=request method=%s path=%r status=%s",
         request.method,
         request.path,
         response.status_code
@@ -125,7 +140,14 @@ def add_security_headers(response):
         "strict-origin-when-cross-origin"
     )
 
-    if USE_HTTPS:
+    if (
+        request.path == "/vault"
+        or request.path.startswith("/vault/")
+        or (request.endpoint == "login" and request.method == "POST")
+    ):
+        response.headers["Cache-Control"] = "no-store"
+
+    if request.is_secure:
         response.headers["Strict-Transport-Security"] = (
             "max-age=31536000"
         )
@@ -137,7 +159,7 @@ def add_security_headers(response):
             max_age=SESSION_LIFETIME,
             httponly=True,
             samesite="Strict",
-            secure=USE_HTTPS,
+            secure=True,
         )
 
     return response
@@ -146,39 +168,45 @@ def add_security_headers(response):
 @app.errorhandler(400)
 def bad_request(error):
     logger.warning(
-        "event=http_error method=%s path=%s status=400",
+        "event=http_error method=%s path=%r status=400",
         request.method,
         request.path
     )
     return render_template(
         "error.html",
-        message="Invalid request."
+        status="400 REQUEST REJECTED",
+        message="That didn't go through.",
+        hint="Refresh the page and try again."
     ), 400
 
 
 @app.errorhandler(404)
 def page_not_found(error):
     logger.warning(
-        "event=http_error method=%s path=%s status=404",
+        "event=http_error method=%s path=%r status=404",
         request.method,
         request.path
     )
     return render_template(
         "error.html",
-        message="Page not found."
+        status="404 REQUEST NOT FOUND",
+        message="Wrong door.",
+        hint="This page could not be found."
     ), 404
 
 
 @app.errorhandler(500)
 def internal_server_error(error):
     logger.error(
-        "event=http_error method=%s path=%s status=500",
+        "event=http_error method=%s path=%r status=500",
         request.method,
         request.path
     )
     return render_template(
         "error.html",
-        message="Internal server error."
+        status="500 SERVER ERROR",
+        message="Something went wrong.",
+        hint="Try again in a moment."
     ), 500
 
 
@@ -189,7 +217,7 @@ def unexpected_error(error):
 
     if app.config["DETAILED_ERROR_LOGS"]:
         logger.exception(
-            "event=unexpected_error method=%s path=%s",
+            "event=unexpected_error method=%s path=%r",
             request.method,
             request.path
         )
@@ -197,7 +225,7 @@ def unexpected_error(error):
     else:
         logger.error(
             "event=unexpected_error "
-            "type=%s method=%s path=%s",
+            "type=%s method=%s path=%r",
             type(error).__name__,
             request.method,
             request.path
@@ -205,7 +233,9 @@ def unexpected_error(error):
 
     return render_template(
         "error.html",
-        message="Internal server error."
+        status="500 SERVER ERROR",
+        message="Something went wrong.",
+        hint="Try again in a moment."
     ), 500
 
 
@@ -273,6 +303,10 @@ def register():
         elif len(password) > MASTER_PASSWORD_MAX_LENGTH:
             error = "Master password is too long."
 
+        elif username.casefold() == "admin":
+            error = "Nice username. But pick another one."
+            logger.warning("event=registration_failed reason=reserved_username")
+
         elif not create_user(username, password):
             error = "Username already exists."
             logger.warning(
@@ -293,6 +327,7 @@ def register():
 @app.route("/login", methods=["GET", "POST"])
 def login():
     error = None
+    username = ""
 
     if request.method == "POST":
         username = request.form.get(
@@ -315,6 +350,16 @@ def login():
             logger.warning("event=login_failed")
 
         else:
+            retry_after = check_login_limit(username, request.remote_addr)
+            if retry_after:
+                logger.warning("event=login_rate_limited")
+                return render_template(
+                    "login.html",
+                    username=username,
+                    error_title="Easy there, cowboy.",
+                    error="Too many login attempts. Please try again shortly."
+                ), 429, {"Retry-After": str(retry_after)}
+
             user = authenticate_user(
                 username,
                 password
@@ -358,14 +403,16 @@ def login():
                     max_age=SESSION_LIFETIME,
                     httponly=True,
                     samesite="Strict",
-                    secure=USE_HTTPS,
+                    secure=True,
                 )
 
                 return response
 
     return render_template(
         "login.html",
-        error=error
+        error=error,
+        username=username if len(username) <= USERNAME_MAX_LENGTH else "",
+        vault_locked=request.args.get("locked") == "1"
     )
 
 
@@ -411,14 +458,10 @@ def vault():
         g.user["id"]
     )
 
-    key = get_session_key(
-        g.session_token
-    )
-
     entries = []
 
     for entry in database_entries:
-        decrypted = read_vault_entry(key, entry)
+        decrypted = read_vault_entry(g.vault_key, entry)
         if decrypted is None:
             entries.append({"id": entry["id"], "unreadable": True})
             continue
@@ -443,6 +486,7 @@ def vault():
 @login_required
 def add_entry():
     error = None
+    entry = {}
 
     if request.method == "POST":
         service = request.form.get(
@@ -463,7 +507,9 @@ def add_entry():
         notes = request.form.get(
             "notes",
             ""
-        ).strip()
+        ).replace("\r\n", "\n").replace("\r", "\n").strip()
+
+        entry = {"service": service, "username": username, "notes": notes}
 
         error = validate_vault_entry(
             service,
@@ -474,12 +520,8 @@ def add_entry():
         )
 
         if error is None:
-            key = get_session_key(
-                g.session_token
-            )
-
             encrypted_data, nonce = encrypt_entry(
-                key,
+                g.vault_key,
                 service,
                 username,
                 password,
@@ -505,7 +547,7 @@ def add_entry():
         "entry_form.html",
         form_title="Add entry",
         error=error,
-        entry={},
+        entry=entry,
         is_edit=False
     )
 
@@ -517,16 +559,11 @@ def copy_password(entry_id):
     if entry is None:
         abort(404)
 
-    key = get_session_key(g.session_token)
-    if key is None:
-        return redirect(url_for("login"))
-
-    decrypted = read_vault_entry(key, entry)
+    decrypted = read_vault_entry(g.vault_key, entry)
     if decrypted is None:
         abort(404)
 
     response = jsonify(password=decrypted["password"])
-    response.headers["Cache-Control"] = "no-store"
     response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
 
     logger.info(
@@ -551,11 +588,7 @@ def edit_entry(entry_id):
     if database_entry is None:
         abort(404)
 
-    key = get_session_key(
-        g.session_token
-    )
-
-    decrypted = read_vault_entry(key, database_entry)
+    decrypted = read_vault_entry(g.vault_key, database_entry)
     if decrypted is None:
         abort(404)
 
@@ -586,7 +619,7 @@ def edit_entry(entry_id):
         notes = request.form.get(
             "notes",
             ""
-        ).strip()
+        ).replace("\r\n", "\n").replace("\r", "\n").strip()
 
         error = validate_vault_entry(
             service,
@@ -601,7 +634,7 @@ def edit_entry(entry_id):
                 password = decrypted["password"]
 
             encrypted_data, nonce = encrypt_entry(
-                key,
+                g.vault_key,
                 service,
                 username,
                 password,
@@ -671,12 +704,11 @@ def remove_entry(entry_id):
 if __name__ == "__main__":
     init_db()
 
-    ssl_context = "adhoc" if USE_HTTPS else None
     app.run(
         host="127.0.0.1",
         port=5000,
         debug=False,
         use_reloader=False,
         threaded=True,
-        ssl_context=ssl_context
+        ssl_context="adhoc"
     )

@@ -31,7 +31,9 @@
         </div>
         <div class="field">
             <label for="notes">Notes</label>
-            <textarea id="notes" name="notes" rows="4" maxlength="1000">{{ entry.get('notes', '') }}</textarea>
+            <textarea id="notes" name="notes" rows="4" maxlength="1000"
+                      aria-describedby="notes-help">{{ entry.get('notes', '') }}</textarea>
+            <small id="notes-help">Markup stays text here.</small>
         </div>
         <div class="actions">
             <button class="button primary" type="submit">Save</button>

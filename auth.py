@@ -2,6 +2,9 @@ import secrets
 import sqlite3
 import time
 from functools import wraps
+from math import ceil
+from threading import Lock
+from time import monotonic
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
@@ -14,8 +17,41 @@ from database import get_connection
 password_hasher = PasswordHasher()
 
 SESSION_LIFETIME = 30 * 60
+LOGIN_WINDOW_SECONDS = 60
+LOGIN_ATTEMPTS_PER_USERNAME = 5
+LOGIN_ATTEMPTS_PER_ADDRESS = 30
 
 _session_keys = {}
+_session_keys_lock = Lock()
+_login_attempts = {}
+_login_window = None
+_login_lock = Lock()
+
+
+def check_login_limit(username, address):
+    global _login_window
+
+    username_key = ("username", username)
+    address_key = ("address", address)
+
+    with _login_lock:
+        now = monotonic()
+        window = int(now // LOGIN_WINDOW_SECONDS)
+        if window != _login_window:
+            _login_attempts.clear()
+            _login_window = window
+
+        username_attempts = _login_attempts.get(username_key, 0)
+        address_attempts = _login_attempts.get(address_key, 0)
+        if (
+            username_attempts >= LOGIN_ATTEMPTS_PER_USERNAME
+            or address_attempts >= LOGIN_ATTEMPTS_PER_ADDRESS
+        ):
+            return ceil((window + 1) * LOGIN_WINDOW_SECONDS - now)
+
+        _login_attempts[username_key] = username_attempts + 1
+        _login_attempts[address_key] = address_attempts + 1
+        return 0
 
 
 def create_user(username, password):
@@ -93,18 +129,21 @@ def create_session(user_id):
 
 
 def store_session_key(token, key):
-    _session_keys[token] = key
+    with _session_keys_lock:
+        _session_keys[token] = key
 
 
 def get_session_key(token):
-    return _session_keys.get(token)
+    with _session_keys_lock:
+        key = _session_keys.get(token)
+        return None if key is None else bytearray(key)
 
 
 def remove_session_key(token):
-    key = _session_keys.pop(token, None)
-
-    if key is not None:
-        wipe_buffer(key)
+    with _session_keys_lock:
+        key = _session_keys.pop(token, None)
+        if key is not None:
+            wipe_buffer(key)
 
 
 def cleanup_expired_sessions():
@@ -179,6 +218,8 @@ def login_required(view):
     @wraps(view)
     def wrapped_view(*args, **kwargs):
         if g.user is None:
+            if g.session_token is not None:
+                return redirect(url_for("login", locked="1"))
             return redirect(url_for("login"))
 
         return view(*args, **kwargs)

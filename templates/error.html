@@ -3,9 +3,16 @@
 {% block title %}Error | Password Manager{% endblock %}
 
 {% block content %}
-<section class="panel form-panel">
-    <h1>Error</h1>
-    <p>{{ message }}</p>
+<section class="terminal-frame" aria-labelledby="error-title">
+    <div class="terminal-screen">
+        <p class="terminal-status">
+            <span aria-hidden="true">&gt; </span>{{ status }}
+        </p>
+        <h1 id="error-title" class="terminal-message">
+            <span aria-hidden="true">&gt; </span>{{ message }}<span class="terminal-cursor" aria-hidden="true"></span>
+        </h1>
+        <p>{{ hint }}</p>
+    </div>
     <a class="button" href="{{ url_for('index') }}">Return to home page</a>
 </section>
 {% endblock %}

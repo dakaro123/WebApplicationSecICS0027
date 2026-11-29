@@ -2,6 +2,11 @@
 
 {% block title %}Home | Password Manager{% endblock %}
 
+{% block source_notes %}
+<!-- Nice try, bro. You found the source of the page. The vault is still locked. -->
+<!-- Zero PHP. Still had to check who owns the vault. -->
+{% endblock %}
+
 {% block content %}
 <section class="hero">
     <h1>Secure Password Manager</h1>
@@ -15,4 +20,19 @@
         {% endif %}
     </div>
 </section>
+
+<details class="floppy-note">
+    <summary>Found a floppy?</summary>
+    <div class="floppy-content">
+        <h2>The password manager with a personality.</h2>
+        <p class="floppy-poem">
+            A floppy once carried a rhyme.<br>
+            This vault gives you a little time.<br>
+            The session ends, the key must go.<br>
+            The elk can knock. The vault says no.
+        </p>
+        <p>If you're reading this on an Apple II, I'd destroy that floppy and get a new one.</p>
+        <p><strong>Everyone else: no floppy required.</strong></p>
+    </div>
+</details>
 {% endblock %}

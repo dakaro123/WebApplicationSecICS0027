@@ -5,8 +5,14 @@
 {% block content %}
 <section class="panel form-panel">
     <h1>Login</h1>
+    {% if vault_locked %}
+        <p class="notice">Vault locked. Log in to open it again.</p>
+    {% endif %}
     {% if error %}
-        <p class="alert" role="alert">{{ error }}</p>
+        <div class="alert" role="alert">
+            {% if error_title %}<strong>{{ error_title }}</strong>{% endif %}
+            <p>{{ error }}</p>
+        </div>
     {% endif %}
 
     <form class="fields" method="POST">
@@ -14,7 +20,7 @@
         <div class="field">
             <label for="username">Username</label>
             <input type="text" id="username" name="username" autocomplete="username"
-                   maxlength="50" required>
+                   value="{{ username }}" maxlength="50" required>
         </div>
         <div class="field">
             <label for="password">Master password</label>

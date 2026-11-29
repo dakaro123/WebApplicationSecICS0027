@@ -1,5 +1,9 @@
 # Checkpoint 3 Security Testing
 
+These are the results from the Checkpoint 3 version of the application. Some
+labels and setup options below changed later. See the [final report](final-report.md)
+for the current HTTPS setup and the final regression test results.
+
 For Checkpoint 3 I repeated the main security tests and wrote down the payloads and results.
 
 I used a temporary SQLite database during the tests, so the normal `password_manager.db` file was not changed.

@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+{% block source_notes %}{% endblock %}
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -10,7 +11,7 @@
     <header class="site-header">
         <nav class="container navigation" aria-label="Main navigation">
             <a class="brand" href="{{ url_for('index') }}">
-                <span class="brand-mark" aria-hidden="true">PM</span>
+                <span class="brand-mark" aria-hidden="true"><span>PM</span></span>
                 Password Manager
             </a>
             <div class="actions">

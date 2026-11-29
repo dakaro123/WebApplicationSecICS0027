@@ -1,6 +1,7 @@
 import logging
 import secrets
 
+from cryptography.exceptions import InvalidTag
 from flask import (
     Flask,
     abort,
@@ -391,6 +392,18 @@ def logout():
     return response
 
 
+def read_vault_entry(key, entry):
+    try:
+        return decrypt_entry(key, entry["encrypted_data"], entry["nonce"])
+    except (InvalidTag, ValueError):
+        logger.warning(
+            "event=vault_entry_unreadable user_id=%s entry_id=%s",
+            g.user["id"],
+            entry["id"]
+        )
+        return None
+
+
 @app.route("/vault")
 @login_required
 def vault():
@@ -405,11 +418,10 @@ def vault():
     entries = []
 
     for entry in database_entries:
-        decrypted = decrypt_entry(
-            key,
-            entry["encrypted_data"],
-            entry["nonce"]
-        )
+        decrypted = read_vault_entry(key, entry)
+        if decrypted is None:
+            entries.append({"id": entry["id"], "unreadable": True})
+            continue
 
         entries.append({
             "id": entry["id"],
@@ -509,11 +521,9 @@ def copy_password(entry_id):
     if key is None:
         return redirect(url_for("login"))
 
-    decrypted = decrypt_entry(
-        key,
-        entry["encrypted_data"],
-        entry["nonce"]
-    )
+    decrypted = read_vault_entry(key, entry)
+    if decrypted is None:
+        abort(404)
 
     response = jsonify(password=decrypted["password"])
     response.headers["Cache-Control"] = "no-store"
@@ -545,11 +555,9 @@ def edit_entry(entry_id):
         g.session_token
     )
 
-    decrypted = decrypt_entry(
-        key,
-        database_entry["encrypted_data"],
-        database_entry["nonce"]
-    )
+    decrypted = read_vault_entry(key, database_entry)
+    if decrypted is None:
+        abort(404)
 
     entry = {
         "service": decrypted["service"],
@@ -600,12 +608,14 @@ def edit_entry(entry_id):
                 notes
             )
 
-            update_vault_entry(
+            updated = update_vault_entry(
                 entry_id,
                 g.user["id"],
                 encrypted_data,
                 nonce
             )
+            if not updated:
+                abort(404)
 
             logger.info(
                 "event=vault_entry_updated "
@@ -621,7 +631,6 @@ def edit_entry(entry_id):
         entry = {
             "service": service,
             "username": username,
-            "password": password,
             "notes": notes,
         }
 
@@ -640,13 +649,15 @@ def edit_entry(entry_id):
 )
 @login_required
 def remove_entry(entry_id):
-    delete_vault_entry(
+    deleted = delete_vault_entry(
         entry_id,
         g.user["id"]
     )
+    if not deleted:
+        abort(404)
 
     logger.info(
-        "event=vault_entry_delete_requested "
+        "event=vault_entry_deleted "
         "user_id=%s entry_id=%s",
         g.user["id"],
         entry_id

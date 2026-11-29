@@ -67,6 +67,9 @@ class Checkpoint3Tests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 302)
 
+        self.login(username)
+
+    def login(self, username="alice"):
         csrf_token = self.get_csrf_token("/login")
         response = self.client.post(
             "/login",
@@ -347,6 +350,82 @@ class Checkpoint3Tests(unittest.TestCase):
         response = self.client.post(path, data={"csrf_token": csrf_token})
         self.assertEqual(response.status_code, 404)
         self.assertNotIn(password, response.get_data(as_text=True))
+
+    def test_vault_entry_lifecycle(self):
+        self.register_and_login()
+        csrf_token = self.get_csrf_token("/register")
+        duplicate = self.client.post("/register", data={
+            "username": "alice",
+            "password": "another valid master password",
+            "csrf_token": csrf_token
+        })
+        self.assertIn(b"Username already exists.", duplicate.data)
+
+        data = {
+            "service": "First service",
+            "password": "first vault password",
+            "csrf_token": csrf_token
+        }
+        self.assertEqual(self.client.post("/vault/add", data=data).status_code, 302)
+        session = self.client.get_cookie("session_id").value
+        user = auth.get_user_by_session(session)
+        entry = database.get_vault_entries(user["id"])[0]
+        path = f"/vault/{entry['id']}"
+        form = self.client.get(path + "/edit")
+        self.assertEqual(form.status_code, 200)
+        self.assertNotIn(b"first vault password", form.data)
+
+        data.update(service="Updated service", password="")
+        self.assertEqual(self.client.post(path + "/edit", data=data).status_code, 302)
+        csrf = {"csrf_token": csrf_token}
+        copied = self.client.post(path + "/copy", data=csrf)
+        self.assertEqual(copied.get_json(), {"password": "first vault password"})
+
+        data["password"] = "replacement password"
+        self.assertEqual(self.client.post(path + "/edit", data=data).status_code, 302)
+        self.assertEqual(self.client.post("/logout", data=csrf).status_code, 302)
+        self.assertEqual(self.client.get("/vault").status_code, 302)
+        self.login()
+        vault = self.client.get("/vault")
+        self.assertIn(b"Updated service", vault.data)
+        self.assertNotIn(b"replacement password", vault.data)
+        csrf = {"csrf_token": self.client.get_cookie("csrf_token").value}
+        copied = self.client.post(path + "/copy", data=csrf)
+        self.assertEqual(copied.get_json(), {"password": "replacement password"})
+
+        self.assertEqual(self.client.post(path + "/delete", data=csrf).status_code, 302)
+        self.assertIn(b"Your vault is empty.", self.client.get("/vault").data)
+        self.assertEqual(self.client.post(path + "/delete", data=csrf).status_code, 404)
+
+    def test_unreadable_record_does_not_block_other_entries(self):
+        self.register_and_login()
+        csrf_token = self.get_csrf_token("/vault/add")
+        for service in ("Healthy record", "Damaged record"):
+            response = self.client.post("/vault/add", data={
+                "service": service,
+                "password": "vault password",
+                "csrf_token": csrf_token
+            })
+            self.assertEqual(response.status_code, 302)
+
+        session = self.client.get_cookie("session_id").value
+        user = auth.get_user_by_session(session)
+        damaged = database.get_vault_entries(user["id"])[0]
+        entry_id = damaged["id"]
+        database.update_vault_entry(
+            entry_id, user["id"], b"invalid ciphertext", damaged["nonce"]
+        )
+
+        response = self.client.get("/vault")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Healthy record", response.data)
+        self.assertIn(b"Unavailable entry", response.data)
+        path = f"/vault/{entry_id}"
+        csrf = {"csrf_token": csrf_token}
+        self.assertEqual(self.client.get(path + "/edit").status_code, 404)
+        self.assertEqual(self.client.post(path + "/copy", data=csrf).status_code, 404)
+        self.assertEqual(self.client.post(path + "/delete", data=csrf).status_code, 302)
+        self.assertNotIn(b"Unavailable entry", self.client.get("/vault").data)
 
     def test_logout_wipes_session_key(self):
         self.register_and_login()

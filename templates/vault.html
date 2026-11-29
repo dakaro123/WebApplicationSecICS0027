@@ -24,6 +24,10 @@
 
         <hr>
 
+        {% if entry.get("unreadable") %}
+        <h3>Unavailable entry</h3>
+        <p>This entry could not be decrypted.</p>
+        {% else %}
         <h3>{{ entry["service"] }}</h3>
 
         <p>
@@ -58,6 +62,7 @@
         }}">
             Edit
         </a>
+        {% endif %}
 
         <form
             method="POST"

@@ -110,7 +110,7 @@ def update_vault_entry(
 ):
     connection = get_connection()
 
-    connection.execute(
+    cursor = connection.execute(
         """
         UPDATE vault_entries
         SET encrypted_data = ?,
@@ -128,12 +128,13 @@ def update_vault_entry(
 
     connection.commit()
     connection.close()
+    return cursor.rowcount == 1
 
 
 def delete_vault_entry(entry_id, user_id):
     connection = get_connection()
 
-    connection.execute(
+    cursor = connection.execute(
         """
         DELETE FROM vault_entries
         WHERE id = ?
@@ -144,6 +145,7 @@ def delete_vault_entry(entry_id, user_id):
 
     connection.commit()
     connection.close()
+    return cursor.rowcount == 1
 
 if __name__ == "__main__":
     init_db()

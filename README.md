@@ -2,96 +2,69 @@
 
 Semester project for ICS0027 Web Application Security and ICS0022 Secure Programming.
 
-## Course use
+The same Flask application is used for both courses. Web Application Security
+focuses on sessions, access control and protection against common web attacks.
+Secure Programming focuses on encryption, key handling, memory and input validation.
+The course notes are in [docs/websec](docs/websec) and
+[docs/secure-programming](docs/secure-programming).
 
-This repository contains the password manager project I use for both
-ICS0027 Web Application Security and ICS0022 Secure Programming.
+## Run locally
 
-The implementation is shared, but each course focuses on different security aspects.
-
-- Web Application Security: web attacks, sessions, cookies, access control, XSS, CSRF and SQL injection.
-- Secure Programming: cryptography, key handling, memory handling, input validation and secure implementation.
-
-Course-specific checkpoint documents are stored separately in the `docs/websec` and `docs/secure-programming` directories.
-
-## Scope
-
-A web-based password manager that allows users to securely store and manage credentials.
-
-## Planned Technology Stack
-
-I kept the stack quite simple on purpose. For this project I want to understand how the security parts actually work instead of adding more technologies just to make the project look more complex.
-
-- Python 3
-- Flask
-- Jinja2
-- SQLite
-- Argon2id
-- AES-256-GCM
-- Server-side sessions
-- HTTPS/TLS
-
-## Planned Features
-
-- User registration
-- User login and logout
-- Encrypted credential storage
-- View vault entries
-- Add, edit and delete vault entries
-- Secure session management
-- Server-side input validation
-- Protection against XSS, CSRF and SQL injection
-- Per-user access control
-
-## Planned Routes
-
-- GET /register
-- POST /register
-- GET /login
-- POST /login
-- POST /logout
-- GET /vault
-- POST /vault
-- POST /vault/<id>/edit
-- POST /vault/<id>/delete
-
-## Local Setup
-
-The application currently uses Python 3, Flask, Jinja2 and SQLite.
-
-Create and activate a virtual environment:
+Use Python 3.11. Open PowerShell in the project folder and run:
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe app.py
 ```
 
-Install the required dependencies:
+Open [http://127.0.0.1:5000/](http://127.0.0.1:5000/) in your browser.
+The app creates `password_manager.db` in the project folder on first run.
+Press **Ctrl+C** in PowerShell to stop the app.
 
-```powershell
-python -m pip install -r requirements.txt
-```
+HTTP is the default for local use. To try local HTTPS, set `USE_HTTPS = True`
+in `app.py`, restart the app and open
+[https://127.0.0.1:5000/](https://127.0.0.1:5000/).
+The development certificate is self-signed, so the browser may show a warning.
+Use test credentials for this local project.
 
-Run the application:
+## User manual
 
-```powershell
-python app.py
-```
+1. Choose **Register** and enter a username (3–50 characters) and a master
+   password (12–128 characters). Keep the master password somewhere safe.
+   The app has no password reset.
+2. **Login** with the account you just created, then choose **Add new entry**.
+   Enter a service name and a password. Username and notes are optional.
+3. Use **Copy password** from the vault to paste the saved password where you
+   need it. The password stays off the page. If copying fails, open the app
+   at the local address above and check your browser's clipboard permissions.
+   The password can remain in your system's clipboard history.
+4. Use **Edit** to update an entry. Leave **New password** empty to keep the
+   saved password. Use **Delete** to remove an entry permanently.
+5. Select **Logout** when you are done. The session also expires 30 minutes
+   after login. After restarting the app, log in again to open the same vault.
 
-The application is available at:
+If you see **Unavailable entry**, the app could not decrypt that entry. You can
+still use the other entries or delete the unavailable one.
 
-`http://127.0.0.1:5000`
+## How the vault is protected
 
-The SQLite database is created automatically when the application starts.
-
-For the current Secure Programming development version, HTTPS is disabled locally. The Web Application Security version supports local HTTPS using a self-signed development certificate.
+- The master password is hashed with Argon2id. A separate key derived from that
+  password encrypts vault entries with AES-256-GCM.
+- The server checks record ownership and validates submitted fields. POST forms
+  use CSRF tokens. SQL queries use parameters, and Jinja escapes template output.
+- The vault key stays in server memory during the session. The app overwrites
+  the mutable key buffer when the session is removed. Python and its libraries
+  can still create temporary copies that the app cannot reliably wipe.
+- The app logs events such as sign-in attempts and vault changes. It does not
+  log stored passwords, master passwords or vault keys.
 
 ## Tests
 
-Run the Checkpoint 3 test suite:
-
 ```powershell
-python -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The tests create temporary SQLite databases and do not change the normal `password_manager.db` file.
+The tests use temporary SQLite databases. They cover encryption, input
+validation, record ownership, password copying, session cleanup, logging and
+the full entry lifecycle.

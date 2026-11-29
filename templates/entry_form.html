@@ -1,86 +1,42 @@
 {% extends "base.html" %}
 
-{% block title %}{{ form_title }}{% endblock %}
+{% block title %}{{ form_title }} | Password Manager{% endblock %}
 
 {% block content %}
-
-<h1>{{ form_title }}</h1>
-
-{% if error %}
-<p>{{ error }}</p>
-{% endif %}
-
-<form method="POST">
-
-    <input
-        type="hidden"
-        name="csrf_token"
-        value="{{ g.csrf_token }}"
-    >
-
-    <label for="service">Service</label>
-    <input
-        type="text"
-        id="service"
-        name="service"
-        value="{{ entry.get('service', '') }}"
-        maxlength="100"
-        required
-    >
-
-    <br><br>
-
-    <label for="username">Username</label>
-    <input
-        type="text"
-        id="username"
-        name="username"
-        value="{{ entry.get('username', '') }}"
-        maxlength="100"
-    >
-
-    <br><br>
-
-    <label for="password">
-        {% if is_edit %}
-            New password
-        {% else %}
-            Password
-        {% endif %}
-    </label>
-
-    <input
-        type="password"
-        id="password"
-        name="password"
-        maxlength="256"
-        {% if not is_edit %}required{% endif %}
-    >
-
-    {% if is_edit %}
-    <p> Leave empty to keep current password.</p>
+<section class="panel form-panel">
+    <h1>{{ form_title }}</h1>
+    {% if error %}
+        <p class="alert" role="alert">{{ error }}</p>
     {% endif %}
-    <br><br>
 
-    <label for="notes">Notes</label>
-    <textarea
-        id="notes"
-        name="notes"
-        maxlength="1000"
-    >{{ entry.get('notes', '') }}</textarea>
-
-    <br><br>
-
-    <button type="submit">
-        Save
-    </button>
-
-</form>
-
-<p>
-    <a href="{{ url_for('vault') }}">
-        Back to vault
-    </a>
-</p>
-
+    <form class="fields" method="POST">
+        <input type="hidden" name="csrf_token" value="{{ g.csrf_token }}">
+        <div class="field">
+            <label for="service">Service</label>
+            <input type="text" id="service" name="service"
+                   value="{{ entry.get('service', '') }}" maxlength="100" required>
+        </div>
+        <div class="field">
+            <label for="username">Username</label>
+            <input type="text" id="username" name="username"
+                   value="{{ entry.get('username', '') }}" maxlength="100">
+        </div>
+        <div class="field">
+            <label for="password">{{ 'New password' if is_edit else 'Password' }}</label>
+            <input type="password" id="password" name="password" maxlength="256"
+                   {% if is_edit %}aria-describedby="password-help"{% else %}required{% endif %}>
+            {% if is_edit %}
+                <small id="password-help">Leave empty to keep the current password.</small>
+            {% endif %}
+        </div>
+        <div class="field">
+            <label for="notes">Notes</label>
+            <textarea id="notes" name="notes" rows="4" maxlength="1000">{{ entry.get('notes', '') }}</textarea>
+        </div>
+        <div class="actions">
+            <button class="button primary" type="submit">Save</button>
+            <a class="button" href="{{ url_for('vault') }}">Back to vault</a>
+        </div>
+    </form>
+</section>
 {% endblock %}

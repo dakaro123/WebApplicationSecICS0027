@@ -1,47 +1,30 @@
 {% extends "base.html" %}
 
-{% block title %}Login{% endblock %}
+{% block title %}Login | Password Manager{% endblock %}
 
 {% block content %}
+<section class="panel form-panel">
+    <h1>Login</h1>
+    {% if error %}
+        <p class="alert" role="alert">{{ error }}</p>
+    {% endif %}
 
-<h1>Login</h1>
+    <form class="fields" method="POST">
+        <input type="hidden" name="csrf_token" value="{{ g.csrf_token }}">
+        <div class="field">
+            <label for="username">Username</label>
+            <input type="text" id="username" name="username" autocomplete="username"
+                   maxlength="50" required>
+        </div>
+        <div class="field">
+            <label for="password">Master password</label>
+            <input type="password" id="password" name="password"
+                   autocomplete="current-password"
+                   maxlength="128" required>
+        </div>
+        <button class="button primary" type="submit">Login</button>
+    </form>
 
-{% if error %}
-<p>{{ error }}</p>
-{% endif %}
-
-<form method="POST">
-
-    <input
-        type="hidden"
-        name="csrf_token"
-        value="{{ g.csrf_token }}"
-    >
-
-    <label for="username">Username</label>
-    <input
-        type="text"
-        id="username"
-        name="username"
-        maxlength="50"
-        required
-    >
-
-    <br><br>
-
-    <label for="password">Master password</label>
-    <input
-        type="password"
-        id="password"
-        name="password"
-        maxlength="128"
-        required
-    >
-
-    <br><br>
-
-    <button type="submit">Login</button>
-
-</form>
-
+    <p class="form-footer">New here? <a href="{{ url_for('register') }}">Create an account</a>.</p>
+</section>
 {% endblock %}

@@ -1,17 +1,11 @@
 {% extends "base.html" %}
 
-{% block title %}Error{% endblock %}
+{% block title %}Error | Password Manager{% endblock %}
 
 {% block content %}
-
-<h1>Error</h1>
-
-<p>{{ message }}</p>
-
-<p>
-    <a href="{{ url_for('index') }}">
-        Return to home page
-    </a>
-</p>
-
+<section class="panel form-panel">
+    <h1>Error</h1>
+    <p>{{ message }}</p>
+    <a class="button" href="{{ url_for('index') }}">Return to home page</a>
+</section>
 {% endblock %}

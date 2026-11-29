@@ -1,11 +1,18 @@
 {% extends "base.html" %}
 
-{% block title %}Home{% endblock %}
+{% block title %}Home | Password Manager{% endblock %}
 
 {% block content %}
-<h1>Secure Password Manager</h1>
-<p>
-    Why did the password manager go to therapy?
-    Because it had too many secrets.
-</p>
+<section class="hero">
+    <h1>Secure Password Manager</h1>
+    <p>Keep account passwords, usernames and notes in your encrypted vault.</p>
+    <div class="actions">
+        {% if g.user %}
+            <a class="button primary" href="{{ url_for('vault') }}">Open vault</a>
+        {% else %}
+            <a class="button primary" href="{{ url_for('register') }}">Create account</a>
+            <a class="button" href="{{ url_for('login') }}">Login</a>
+        {% endif %}
+    </div>
+</section>
 {% endblock %}

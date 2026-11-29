@@ -18,6 +18,8 @@
 
 {% if entries %}
 
+    <script src="{{ url_for('static', filename='copy-password.js') }}" defer></script>
+
     {% for entry in entries %}
 
         <hr>
@@ -30,6 +32,16 @@
         </p>
 
         <p>Password: stored securely</p>
+
+        <form
+            class="copy-password"
+            method="POST"
+            action="{{ url_for('copy_password', entry_id=entry['id']) }}"
+        >
+            <input type="hidden" name="csrf_token" value="{{ g.csrf_token }}">
+            <button type="button" disabled>Copy password</button>
+            <span role="status"></span>
+        </form>
 
         {% if entry["notes"] %}
         <p>

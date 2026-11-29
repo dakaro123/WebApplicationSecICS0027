@@ -300,6 +300,54 @@ class Checkpoint3Tests(unittest.TestCase):
 
         wipe_buffer(key)
 
+    def test_copy_password_requires_owner_session_and_csrf(self):
+        self.register_and_login()
+        password = "  <example>& \u00f5  "
+        csrf_token = self.get_csrf_token("/vault/add")
+        response = self.client.post(
+            "/vault/add",
+            data={
+                "service": "Example",
+                "password": password,
+                "csrf_token": csrf_token
+            }
+        )
+        self.assertEqual(response.status_code, 302)
+        session_token = self.client.get_cookie("session_id").value
+        user = auth.get_user_by_session(session_token)
+        entry = database.get_vault_entries(user["id"])[0]
+        path = f"/vault/{entry['id']}/copy"
+
+        vault = self.client.get("/vault").get_data(as_text=True)
+        self.assertIn(path, vault)
+        self.assertNotIn(password, vault)
+        self.assertNotIn("&lt;example&gt;", vault)
+        self.assertEqual(self.client.get(path).status_code, 405)
+        self.assertEqual(self.client.post(path).status_code, 400)
+
+        with self.assertLogs("password_manager", level="INFO") as logs:
+            response = self.client.post(
+                path,
+                data={"csrf_token": csrf_token}
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json(), {"password": password})
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.assertNotIn(password, "\n".join(logs.output))
+
+        self.client = app_module.app.test_client()
+        csrf_token = self.get_csrf_token("/login")
+        response = self.client.post(path, data={"csrf_token": csrf_token})
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(response.location.endswith("/login"))
+        self.assertNotIn(password, response.get_data(as_text=True))
+
+        self.register_and_login("bob")
+        csrf_token = self.get_csrf_token("/vault")
+        response = self.client.post(path, data={"csrf_token": csrf_token})
+        self.assertEqual(response.status_code, 404)
+        self.assertNotIn(password, response.get_data(as_text=True))
+
     def test_logout_wipes_session_key(self):
         self.register_and_login()
 

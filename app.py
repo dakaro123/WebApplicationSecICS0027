@@ -5,6 +5,7 @@ from flask import (
     Flask,
     abort,
     g,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -495,6 +496,35 @@ def add_entry():
         entry={},
         is_edit=False
     )
+
+
+@app.route("/vault/<int:entry_id>/copy", methods=["POST"])
+@login_required
+def copy_password(entry_id):
+    entry = get_vault_entry(entry_id, g.user["id"])
+    if entry is None:
+        abort(404)
+
+    key = get_session_key(g.session_token)
+    if key is None:
+        return redirect(url_for("login"))
+
+    decrypted = decrypt_entry(
+        key,
+        entry["encrypted_data"],
+        entry["nonce"]
+    )
+
+    response = jsonify(password=decrypted["password"])
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
+
+    logger.info(
+        "event=vault_password_retrieved user_id=%s entry_id=%s",
+        g.user["id"],
+        entry_id
+    )
+    return response
 
 
 @app.route(
